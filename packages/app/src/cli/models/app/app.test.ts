@@ -719,6 +719,116 @@ describe('validateFunctionExtensionsWithUiHandle', () => {
   })
 })
 
+describe('configuration UI extension pre-deploy validation', () => {
+  async function testConfigurableUiExtension({
+    handle,
+    configurationUiExtensionHandle,
+    target = 'purchase.checkout.block.render',
+  }: {
+    handle: string
+    configurationUiExtensionHandle?: string
+    target?: string
+  }) {
+    const configuration = {
+      name: handle,
+      type: 'ui_extension',
+      handle,
+      configuration_ui_extension_handle: configurationUiExtensionHandle,
+      extension_points: [
+        {
+          target,
+          module: './src/index.jsx',
+        },
+      ],
+    }
+
+    return testUIExtension({type: 'ui_extension', configuration})
+  }
+
+  test('accepts a different UI extension with the configuration UI target', async () => {
+    const checkoutExtension = await testConfigurableUiExtension({
+      handle: 'checkout-extension',
+      configurationUiExtensionHandle: 'checkout-settings-extension',
+    })
+    const configurationUiExtension = await testConfigurableUiExtension({
+      handle: 'checkout-settings-extension',
+      target: 'admin.checkout-ui-extension.settings.render',
+    })
+    const app = testApp({allExtensions: [checkoutExtension, configurationUiExtension]})
+
+    await expect(app.preDeployValidation()).resolves.toBeUndefined()
+  })
+
+  test('rejects a missing configuration UI extension handle', async () => {
+    const checkoutExtension = await testConfigurableUiExtension({
+      handle: 'checkout-extension',
+      configurationUiExtensionHandle: 'missing-settings-extension',
+    })
+    const app = testApp({allExtensions: [checkoutExtension]})
+
+    await expect(app.preDeployValidation()).rejects.toMatchObject({
+      message: 'Invalid UI extension configuration',
+      tryMessage:
+        "[checkout-extension] - configuration_ui_extension_handle references 'missing-settings-extension', but no extension with that handle exists in the local app",
+    })
+  })
+
+  test('rejects a self-reference', async () => {
+    const checkoutExtension = await testConfigurableUiExtension({
+      handle: 'checkout-extension',
+      configurationUiExtensionHandle: 'checkout-extension',
+    })
+    const app = testApp({allExtensions: [checkoutExtension]})
+
+    await expect(app.preDeployValidation()).rejects.toMatchObject({
+      message: 'Invalid UI extension configuration',
+      tryMessage: '[checkout-extension] - configuration_ui_extension_handle must reference a different ui_extension',
+    })
+  })
+
+  test('rejects a configuration UI extension handle for a different extension type', async () => {
+    const checkoutExtension = await testConfigurableUiExtension({
+      handle: 'checkout-extension',
+      configurationUiExtensionHandle: 'checkout-settings-extension',
+    })
+    const functionExtension = await testFunctionExtension({
+      config: {
+        name: 'Checkout settings function',
+        type: 'product_discounts',
+        handle: 'checkout-settings-extension',
+        api_version: '2022-07',
+        configuration_ui: true,
+        build: {command: 'echo "hello world"', wasm_opt: true},
+      },
+    })
+    const app = testApp({allExtensions: [checkoutExtension, functionExtension]})
+
+    await expect(app.preDeployValidation()).rejects.toMatchObject({
+      message: 'Invalid UI extension configuration',
+      tryMessage:
+        "[checkout-extension] - configuration_ui_extension_handle must reference an extension of type 'ui_extension', but 'checkout-settings-extension' is of type 'function'",
+    })
+  })
+
+  test('rejects a UI extension without the configuration UI target', async () => {
+    const checkoutExtension = await testConfigurableUiExtension({
+      handle: 'checkout-extension',
+      configurationUiExtensionHandle: 'checkout-settings-extension',
+    })
+    const configurationUiExtension = await testConfigurableUiExtension({
+      handle: 'checkout-settings-extension',
+      target: 'admin.product-details.block.render',
+    })
+    const app = testApp({allExtensions: [checkoutExtension, configurationUiExtension]})
+
+    await expect(app.preDeployValidation()).rejects.toMatchObject({
+      message: 'Invalid UI extension configuration',
+      tryMessage:
+        "[checkout-extension] - ui_extension 'checkout-settings-extension' referenced by configuration_ui_extension_handle must target 'admin.checkout-ui-extension.settings.render'",
+    })
+  })
+})
+
 describe('allExtensions', () => {
   interface WebhookTestConfig {
     webhooks: WebhooksConfig

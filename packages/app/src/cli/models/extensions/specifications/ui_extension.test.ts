@@ -1,4 +1,4 @@
-import {getShouldRenderTarget} from './ui_extension.js'
+import {getShouldRenderTarget, UIExtensionSchema} from './ui_extension.js'
 import * as loadLocales from '../../../utilities/extensions/locales-configuration.js'
 import {ExtensionInstance} from '../extension-instance.js'
 import {loadLocalExtensionsSpecifications} from '../load-specifications.js'
@@ -15,6 +15,7 @@ describe('ui_extension', async () => {
   interface GetUIExtensionProps {
     directory: string
     apiVersion?: string
+    configurationUiExtensionHandle?: string
     extensionPoints?: {
       target: string
       module: string
@@ -41,7 +42,12 @@ describe('ui_extension', async () => {
     }[]
   }
 
-  async function getTestUIExtension({directory, extensionPoints, apiVersion}: GetUIExtensionProps) {
+  async function getTestUIExtension({
+    directory,
+    extensionPoints,
+    apiVersion,
+    configurationUiExtensionHandle,
+  }: GetUIExtensionProps) {
     const configurationPath = joinPath(directory, 'shopify.extension.toml')
     const allSpecs = await loadLocalExtensionsSpecifications()
     const specification = allSpecs.find((spec) => spec.identifier === 'ui_extension')!
@@ -51,6 +57,7 @@ describe('ui_extension', async () => {
       name: 'UI Extension',
       description: 'This is an ordinary test extension.',
       type: 'ui_extension',
+      configuration_ui_extension_handle: configurationUiExtensionHandle,
       metafields: [],
       capabilities: {
         block_progress: false,
@@ -136,6 +143,42 @@ describe('ui_extension', async () => {
   }
 
   describe('validate()', () => {
+    test('accepts a configuration UI extension handle', async () => {
+      const parsed = UIExtensionSchema.safeParse({
+        name: 'Checkout UI Extension',
+        type: 'ui_extension',
+        handle: 'checkout-ui-extension',
+        configuration_ui_extension_handle: 'checkout-settings-extension',
+        targeting: [
+          {
+            target: 'purchase.checkout.block.render',
+            module: './src/index.jsx',
+          },
+        ],
+      })
+
+      expect(parsed.success).toBe(true)
+      if (!parsed.success) throw new Error("Couldn't parse configuration")
+      expect(parsed.data.configuration_ui_extension_handle).toBe('checkout-settings-extension')
+    })
+
+    test('rejects an empty configuration UI extension handle', () => {
+      const parsed = UIExtensionSchema.safeParse({
+        name: 'Checkout UI Extension',
+        type: 'ui_extension',
+        handle: 'checkout-ui-extension',
+        configuration_ui_extension_handle: '',
+        targeting: [
+          {
+            target: 'purchase.checkout.block.render',
+            module: './src/index.jsx',
+          },
+        ],
+      })
+
+      expect(parsed.success).toBe(false)
+    })
+
     test('returns ok({}) if there are no errors', async () => {
       await inTemporaryDirectory(async (tmpDir) => {
         // Given
@@ -988,11 +1031,43 @@ Please check the configuration in ${joinPath(tmpDir, 'shopify.extension.toml')}`
             },
           },
           supported_features: undefined,
+          configuration_ui_extension_handle: undefined,
           name: uiExtension.configuration.name,
           description: uiExtension.configuration.description,
           api_version: uiExtension.configuration.api_version,
           settings: uiExtension.configuration.settings,
         })
+      })
+    })
+
+    test('returns the configuration UI extension handle when configured', async () => {
+      await inTemporaryDirectory(async (tmpDir) => {
+        vi.spyOn(loadLocales, 'loadLocalesConfig').mockResolvedValue({})
+        const uiExtension = await getTestUIExtension({
+          directory: tmpDir,
+          configurationUiExtensionHandle: 'checkout-settings-extension',
+          extensionPoints: [
+            {
+              target: 'purchase.checkout.block.render',
+              module: './src/index.jsx',
+              build_manifest: {
+                assets: {
+                  main: {
+                    filepath: 'checkout-extension.js',
+                    module: './src/index.jsx',
+                  },
+                },
+              },
+            },
+          ],
+        })
+
+        const deployConfig = await uiExtension.deployConfig({
+          apiKey: 'apiKey',
+          appConfiguration: placeholderAppConfiguration,
+        })
+
+        expect(deployConfig?.configuration_ui_extension_handle).toBe('checkout-settings-extension')
       })
     })
 

@@ -507,6 +507,22 @@ export class App<
       }
     }
 
+    const uiExtensionsWithConfigurationUiExtensionHandle = this.allExtensions.filter(
+      (extension) =>
+        extension.type === 'ui_extension' &&
+        (extension.configuration as UIExtensionType).configuration_ui_extension_handle !== undefined,
+    ) as ExtensionInstance<UIExtensionType>[]
+
+    if (uiExtensionsWithConfigurationUiExtensionHandle.length > 0) {
+      const errors = validateConfigurationUiExtensionHandles(
+        uiExtensionsWithConfigurationUiExtensionHandle,
+        this.allExtensions,
+      )
+      if (errors) {
+        throw new AbortError('Invalid UI extension configuration', errors.join('\n'))
+      }
+    }
+
     const extensionCollections = this.allExtensions.filter(
       (ext) => ext.isEditorExtensionCollection,
     ) as ExtensionInstance<EditorExtensionCollectionType>[]
@@ -660,6 +676,45 @@ export function validateFunctionExtensionsWithUiHandle(
 }
 
 export type UIExtensionType = zod.infer<typeof UIExtensionSchema>
+
+const configurationUiExtensionTarget = 'admin.checkout-ui-extension.settings.render'
+
+function validateConfigurationUiExtensionHandles(
+  uiExtensions: ExtensionInstance<UIExtensionType>[],
+  allExtensions: ExtensionInstance[],
+): string[] | undefined {
+  const errors: string[] = []
+
+  uiExtensions.forEach((extension) => {
+    const configurationUiExtensionHandle = extension.configuration.configuration_ui_extension_handle!
+    const matchingExtension = findExtensionByHandle(allExtensions, configurationUiExtensionHandle)
+
+    if (!matchingExtension) {
+      errors.push(
+        `[${extension.handle}] - configuration_ui_extension_handle references '${configurationUiExtensionHandle}', but no extension with that handle exists in the local app`,
+      )
+    } else if (matchingExtension === extension) {
+      errors.push(`[${extension.handle}] - configuration_ui_extension_handle must reference a different ui_extension`)
+    } else if (matchingExtension.type === 'ui_extension') {
+      const configurationUiExtension = matchingExtension as ExtensionInstance<UIExtensionType>
+      const hasConfigurationUiTarget = configurationUiExtension.configuration.extension_points.some(
+        (extensionPoint) => extensionPoint.target === configurationUiExtensionTarget,
+      )
+
+      if (!hasConfigurationUiTarget) {
+        errors.push(
+          `[${extension.handle}] - ui_extension '${configurationUiExtensionHandle}' referenced by configuration_ui_extension_handle must target '${configurationUiExtensionTarget}'`,
+        )
+      }
+    } else {
+      errors.push(
+        `[${extension.handle}] - configuration_ui_extension_handle must reference an extension of type 'ui_extension', but '${configurationUiExtensionHandle}' is of type '${matchingExtension.type}'`,
+      )
+    }
+  })
+
+  return errors.length > 0 ? errors : undefined
+}
 
 export function validateExtensionsHandlesInCollection(
   editorExtensionCollections: ExtensionInstance<EditorExtensionCollectionType>[],

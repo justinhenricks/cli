@@ -39,6 +39,7 @@ const missingExtensionPointsMessage = 'No extension targets defined, add a `targ
 export const UIExtensionSchema = BaseSchema.extend({
   name: zod.string(),
   type: zod.literal('ui_extension'),
+  configuration_ui_extension_handle: BaseSchema.shape.handle,
   extension_points: NewExtensionPointsSchema.optional(),
   targeting: NewExtensionPointsSchema.optional(),
   metafields: zod.array(MetafieldSchema).optional(),
@@ -121,6 +122,7 @@ const uiExtensionSpec = createExtensionSpecification({
       extension_points: transformedExtensionPoints,
       capabilities: config.capabilities,
       supported_features: config.supported_features,
+      configuration_ui_extension_handle: config.configuration_ui_extension_handle,
       name: config.name,
       description: config.description,
       settings: config.settings,
